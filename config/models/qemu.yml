@@ -1,0 +1,12 @@
+block_tuning:
+  # "Big Hammer": Force everything that looks like a disk to be non-rotational via Udev
+  udev_force_ssd:
+    - "vd[a-z]*" # Virtio disks
+    # - "sd[a-z]*"
+
+#  defaults:
+#    virtio:
+#    virtio: 256  # Change this to 256 to see a [PASS] or something else to stay [FAIL]
+#    virtio: 128
+sysctl:
+  vm.swappiness: 0 # Common for VMs to prevent double-caching issues

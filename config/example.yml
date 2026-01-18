@@ -1,0 +1,38 @@
+prerequisites:
+  packages:
+    - tuna
+    - sysstat
+    - tuned
+    - numactl
+    - kernel-tools
+  services:
+    tuned:
+      enabled:
+      profile:
+
+sysctl:
+  vm.swappiness: 5
+  vm.dirty_ratio: ""
+
+block_tuning:
+  mount_overrides:
+    /data:
+      nr_requests: 512
+      scheduler: none
+    /var/lib/mysql: 1024 # Shortcut for setting nr_requests
+
+cpu:
+  governor: performance
+  max_cstate: 0
+memory:
+  transparent_hugepage: madvise
+  nr_hugepages: 1024
+
+network:
+  global:
+    tcp_congestion_control: bbr
+  eth0:
+    ring_buffer:
+      rx: 4096
+    offload:
+      tcp_segmentation_offload: off
