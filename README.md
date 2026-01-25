@@ -12,7 +12,8 @@ A safe, idempotent, and configuration-driven system performance tuner for Linux 
 sudo ./perftune.py apply
 
 # 3. Snapshot (Dump current system state to a YAML file)
-./perftune.py snapshot -o my_server_state.yml
+# Use --comment to add a note to the snapshot header (e.g., "Baseline before upgrade")
+./perftune.py snapshot -o my_server_state.yml --comment "My snapshot comment"
 
 # Filter by section or role
 ./perftune.py audit -s cpu memory
@@ -163,6 +164,27 @@ network:
         tx: 4096
 ```
 
+## Custom Tuned Profiles
+
+You can define a custom `tuned` profile directly in your YAML configuration. This allows for granular control over system tuning profiles without needing to manually create files in `/etc/tuned/`.
+
+**Example Config:**
+
+```yaml
+tuned_profile:
+  name: "my-custom-db-profile"
+  definition:
+    main:
+      summary: "Custom DB profile for high throughput"
+    cpu:
+      governor: performance
+      energy_perf_bias: performance
+    vm:
+      transparent_hugepages: never
+    sysctl:
+      net.core.somaxconn: 4096
+```
+
 ## Advanced Storage Tuning
 
 ### 1. Hardware RAID
@@ -198,3 +220,11 @@ SAN volumes behave similarly to Hardware RAID but share bandwidth across a fabri
 - **Legacy/HDD SAN**: **64 - 128**. (Conservative to prevent latency spikes).
 - **Modern All-Flash SAN**: **256**. (Standard SSD depth).
 - **High-Perf Dedicated LUNs**: **512+** (Only if you have confirmed HBA headroom).
+
+### 3. NVMe Hardware Controllers
+
+Some servers (Dell PowerEdge) with NVMe hardware controllers present devices as `/dev/nvme0n1` but expose queue attributes (like `nr_requests`) under a different path, such as `/sys/block/nvmec0n1`.
+
+- **Automatic Detection**: `perftune` automatically detects this scenario.
+- **Handling**: If the standard path is missing, it seamlessly falls back to the alternate `nvmecXnY` path for both auditing and applying changes.
+- **Config**: You can target these devices using the standard `nvme` type in your config.
