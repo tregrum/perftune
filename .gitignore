@@ -1,2 +1,3 @@
 saves/*
 !saves/.gitignore
+__pycache__/

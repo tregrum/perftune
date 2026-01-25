@@ -144,15 +144,25 @@ class PerformanceAuditTool:
             if parts[1] != "disk": continue
             transport = parts[2] if len(parts) > 2 else "local"
 
-            rot_path = Path(f"/sys/block/{name}/queue/rotational")
+            # Resolve queue path, checking for HW controller alternate names (nvmecXnY)
+            queue_dir = Path(f"/sys/block/{name}/queue")
+            if (not queue_dir.exists() or not (queue_dir / "nr_requests").exists()) and name.startswith("nvme"):
+                match = re.match(r"^nvme(\d+)n(\d+)$", name)
+                if match:
+                    alt_name = f"nvmec{match.group(1)}n{match.group(2)}"
+                    alt_queue = Path(f"/sys/block/{alt_name}/queue")
+                    if alt_queue.exists():
+                        queue_dir = alt_queue
+
+            rot_path = queue_dir / "rotational"
             if name.startswith("nvme"): dtype = "nvme"
             elif name.startswith("vd"): dtype = "virtio"
             elif transport in ["fc", "iscsi"]: dtype = "san"
             else:
                 dtype = "rotational" if rot_path.exists() and rot_path.read_text().strip() == "1" else "ssd"
 
-            nr_path = Path(f"/sys/block/{name}/queue/nr_requests")
-            sched_path = Path(f"/sys/block/{name}/queue/scheduler")
+            nr_path = queue_dir / "nr_requests"
+            sched_path = queue_dir / "scheduler"
             active_sched = "N/A"
             if sched_path.exists():
                 match = re.search(r'\[(.*?)\]', sched_path.read_text())
