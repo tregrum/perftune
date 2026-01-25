@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -311,7 +311,7 @@ class PerformanceAuditTool:
         comment_line = f"# Comment: {comment}\n" if comment else ""
         header = f"""
 # Snapshot generated for: {self.hostname}
-# Timestamp: {datetime.utcnow().isoformat()}Z
+# Timestamp: {datetime.now(timezone.utc).isoformat()}
 {comment_line}# OS: {self.report.get('os_pretty_name', 'N/A')}
 # Kernel: {self.report.get('kernel_version', 'N/A')}
 ---
@@ -345,7 +345,21 @@ class PerformanceAuditTool:
             snapshot_data["memory"] = {"transparent_hugepage": self.report["thp_enabled"]["value"], "nr_hugepages": self.report["static_hugepages"]["value"]}
 
         if "storage" in sections:
-            snapshot_data["block_tuning"] = {"defaults": {dev_info["type"]: {"nr_requests": dev_info["nr_requests"]["value"], "scheduler": dev_info["scheduler"]["value"]} for dev, dev_info in self.report["block_devices"].items()}}
+            # Capture defaults by type (last seen wins) and itemize all devices for visibility
+            defaults = {}
+            devices = {}
+            for dev, dev_info in self.report["block_devices"].items():
+                dtype = dev_info["type"]
+                settings = {
+                    "nr_requests": dev_info["nr_requests"]["value"],
+                    "scheduler": dev_info["scheduler"]["value"],
+                    "rotational": dev_info["rotational"]["value"]
+                }
+                defaults[dtype] = settings
+                devices[dev] = settings
+                devices[dev]["type"] = dtype
+
+            snapshot_data["block_tuning"] = {"defaults": defaults, "devices": devices}
 
         if "network" in sections:
             snapshot_data["network"] = {
