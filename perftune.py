@@ -307,11 +307,12 @@ class PerformanceAuditTool:
         
         print(f"{prefix}{status} {param_name:<35} : {curr_v} (Target: {target_v or 'audit-only'}){label_str}")
 
-    def generate_snapshot(self, filepath, sections=None):
+    def generate_snapshot(self, filepath, sections=None, comment=None):
+        comment_line = f"# Comment: {comment}\n" if comment else ""
         header = f"""
 # Snapshot generated for: {self.hostname}
 # Timestamp: {datetime.utcnow().isoformat()}Z
-# OS: {self.report.get('os_pretty_name', 'N/A')}
+{comment_line}# OS: {self.report.get('os_pretty_name', 'N/A')}
 # Kernel: {self.report.get('kernel_version', 'N/A')}
 ---
 """
@@ -807,6 +808,7 @@ if __name__ == "__main__":
     default_snapshot_filename = f"saves/{default_snapshot_hostname}-{default_snapshot_timestamp}.yml"
     
     parser.add_argument("-o", "--output", help=f"Output file for snapshot (default: {default_snapshot_filename})")
+    parser.add_argument("-c", "--comment", help="Add a comment to the snapshot header")
     parser.add_argument("--logfile", default="saves/perftune_apply.log", help="Log file for applied changes")
 
     args = parser.parse_args()
@@ -867,6 +869,6 @@ if __name__ == "__main__":
         
     elif args.operation == "snapshot":
         outfile = args.output if args.output else default_snapshot_filename
-        pat.generate_snapshot(outfile, enabled_sections)
+        pat.generate_snapshot(outfile, enabled_sections, comment=args.comment)
         print(f"Snapshot successfully generated at {outfile}")
 
