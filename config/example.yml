@@ -24,6 +24,9 @@ block_tuning:
 cpu:
   governor: performance
   max_cstate: 0
+  cpuidle:
+    state1: 1
+    state2: 1
 memory:
   transparent_hugepage: madvise
   nr_hugepages: 1024

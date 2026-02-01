@@ -59,6 +59,7 @@ sysctl:
 cpu:
   governor:
   max_cstate:
+  cpuidle_states: {}
 
 memory:
   transparent_hugepage:

@@ -200,6 +200,7 @@ class PerformanceAuditTool:
 
         idle_driver_path = Path("/sys/devices/system/cpu/cpuidle/current_driver")
         cstate_path_str, cstate_param_name, max_cstate = "N/A", "max_cstate", "N/A"
+        idle_states = {}
         if idle_driver_path.exists():
             idle_driver = self._read_file_safe(idle_driver_path)
             if idle_driver == "intel_idle":
@@ -210,6 +211,15 @@ class PerformanceAuditTool:
                 cstate_param_name = "processor.max_cstate"
             if Path(cstate_path_str).exists():
                 max_cstate = self._read_file_safe(cstate_path_str)
+
+            # Collect detailed cpuidle states from cpu0
+            cpuidle_base = Path("/sys/devices/system/cpu/cpu0/cpuidle")
+            if cpuidle_base.exists():
+                for state_dir in sorted(cpuidle_base.glob("state*")):
+                    s_idx = state_dir.name
+                    s_name = self._read_file_safe(state_dir / "name")
+                    s_disable = self._read_file_safe(state_dir / "disable")
+                    idle_states[s_idx] = {"name": s_name, "disable": s_disable}
 
         nr_hugepages = self.run_cmd("sysctl -n vm.nr_hugepages")
 
@@ -265,7 +275,7 @@ class PerformanceAuditTool:
             "sysctl": {p: self.run_cmd(f"sysctl -n {p}") for p in target_sysctls},
             "block_devices": block_report,
             "cpu_governor": {"value": governor, "path": gov_path_str},
-            "cpu_idle": {"value": max_cstate, "path": cstate_path_str, "param_name": cstate_param_name},
+            "cpu_idle": {"value": max_cstate, "path": cstate_path_str, "param_name": cstate_param_name, "states": idle_states, "driver": idle_driver if idle_driver_path.exists() else "N/A"},
             "thp_enabled": {"value": thp_enabled, "path": thp_path_str},
             "static_hugepages": {"value": nr_hugepages, "path": "vm.nr_hugepages"},
             "prerequisites": prereqs,
@@ -351,7 +361,11 @@ class PerformanceAuditTool:
             snapshot_data["sysctl"] = self.report["sysctl"]
 
         if "cpu" in sections:
-            snapshot_data["cpu"] = {"governor": self.report["cpu_governor"]["value"], "max_cstate": self.report["cpu_idle"]["value"]}
+            snapshot_data["cpu"] = {
+                "governor": self.report["cpu_governor"]["value"],
+                "max_cstate": self.report["cpu_idle"]["value"],
+                "cpuidle_states": {s_idx: info["disable"] for s_idx, info in self.report["cpu_idle"].get("states", {}).items()}
+            }
 
         if "memory" in sections:
             snapshot_data["memory"] = {"transparent_hugepage": self.report["thp_enabled"]["value"], "nr_hugepages": self.report["static_hugepages"]["value"]}
@@ -419,11 +433,10 @@ class PerformanceAuditTool:
             for param, target_v in sysctl_targets.items():
                 self._audit_item(param, self.report["sysctl"].get(param, "N/A"), target_v)
 
-        if network_targets := target.get("network"):
+        if (network_targets := target.get("network")) is not None:
             print(f"\n{Color.CYAN}[ SECTION: NETWORK ]{Color.END}")
-            if global_targets := network_targets.get("global"):
-                if "tcp_congestion_control" in global_targets:
-                    self._audit_item("tcp_congestion_control", self.report["network"]["global"]["tcp_congestion_control"]["value"], global_targets.get("tcp_congestion_control"), label="Global")
+            global_targets = network_targets.get("global") or {}
+            self._audit_item("tcp_congestion_control", self.report["network"]["global"]["tcp_congestion_control"]["value"], global_targets.get("tcp_congestion_control"), label="Global")
             
             for iface, iface_targets in network_targets.get("interfaces", {}).items():
                 if iface in self.report["network"]["interfaces"]:
@@ -439,21 +452,29 @@ class PerformanceAuditTool:
                         for feature, target_v in o_targets.items():
                             self._audit_item(feature, iface_data.get("offload", {}).get(feature, {}).get("value", "N/A"), target_v, label="Offload", indent=4)
 
-        if cpu_targets := target.get("cpu"):
+        if (cpu_targets := target.get("cpu")) is not None:
             print(f"\n{Color.CYAN}[ SECTION: CPU ]{Color.END}")
-            if "governor" in cpu_targets:
-                self._audit_item("governor", self.report["cpu_governor"]["value"], cpu_targets.get("governor"))
-            if "max_cstate" in cpu_targets:
-                self._audit_item(self.report["cpu_idle"]["param_name"], self.report["cpu_idle"]["value"], cpu_targets.get("max_cstate"))
+            self._audit_item("governor", self.report["cpu_governor"]["value"], cpu_targets.get("governor"))
+            self._audit_item(self.report["cpu_idle"]["param_name"], self.report["cpu_idle"]["value"], cpu_targets.get("max_cstate"))
 
-        if mem_targets := target.get("memory"):
+            idle_states = self.report["cpu_idle"].get("states", {})
+            if idle_states:
+                print(f"  {Color.BOLD}Idle States{Color.END}")
+                states_targets = cpu_targets.get("cpuidle_states", {})
+                for s_idx, state_info in idle_states.items():
+                    curr_disable = state_info.get("disable", "N/A")
+                    name = state_info.get("name", s_idx)
+                    target_disable = states_targets.get(s_idx)
+                    if target_disable is None:
+                        target_disable = states_targets.get(name)
+                    self._audit_item(f"{s_idx} ({name}) disable", curr_disable, target_disable, indent=4)
+
+        if (mem_targets := target.get("memory")) is not None:
             print(f"\n{Color.CYAN}[ SECTION: MEMORY ]{Color.END}")
-            if "transparent_hugepage" in mem_targets:
-                self._audit_item("transparent_hugepage", self.report["thp_enabled"]["value"], mem_targets.get("transparent_hugepage"))
-            if "nr_hugepages" in mem_targets:
-                self._audit_item("vm.nr_hugepages", self.report["static_hugepages"]["value"], mem_targets.get("nr_hugepages"))
+            self._audit_item("transparent_hugepage", self.report["thp_enabled"]["value"], mem_targets.get("transparent_hugepage"))
+            self._audit_item("vm.nr_hugepages", self.report["static_hugepages"]["value"], mem_targets.get("nr_hugepages"))
 
-        if block_tuning := target.get("block_tuning"):
+        if (block_tuning := target.get("block_tuning")) is not None:
             print(f"\n{Color.CYAN}[ SECTION: STORAGE QUEUE ]{Color.END}")
             defaults = block_tuning.get("defaults") or {}
             
@@ -728,6 +749,49 @@ class PerformanceAuditTool:
                  else:
                      self.log(f"Cannot set max_cstate at runtime: {path} is read-only.", "WARNING")
                      print(f"{Color.YELLOW}[WARN]{Color.END} max_cstate is read-only at runtime. Add 'processor.max_cstate={target_cstate}' to kernel boot args.")
+
+        if "cpuidle_states" in cpu_targets:
+            self._apply_cpu_idle_states(cpu_targets["cpuidle_states"])
+
+    def _apply_cpu_idle_states(self, idle_states_target):
+        if not idle_states_target: return
+        print(f"  {Color.BOLD}Idle States{Color.END}")
+
+        # We need to know which index corresponds to which name
+        # We can use the report data for cpu0 as a reference
+        name_to_idx = {v["name"]: k for k, v in self.report["cpu_idle"].get("states", {}).items()}
+
+        has_cpupower = self.run_cmd("which cpupower", check=False) != "N/A"
+
+        for identifier, desired_disable in idle_states_target.items():
+            # identifier can be 'state1' or 'C1'
+            idx_str = None
+            state_name = None
+
+            if identifier in self.report["cpu_idle"].get("states", {}):
+                idx_str = identifier
+                state_name = self.report["cpu_idle"]["states"][idx_str]["name"]
+            elif identifier in name_to_idx:
+                state_name = identifier
+                idx_str = name_to_idx[state_name]
+
+            if not idx_str:
+                self.log(f"Idle state identifier '{identifier}' not found on this system.", "WARNING")
+                print(f"    {Color.YELLOW}[WARN]{Color.END} State '{identifier}' not found")
+                continue
+
+            idx = idx_str.replace("state", "")
+            curr_disable = self.report["cpu_idle"]["states"][idx_str]["disable"]
+
+            if str(curr_disable) != str(desired_disable):
+                action_desc = "Disable" if str(desired_disable) == "1" else "Enable"
+                if has_cpupower:
+                    cmd_flag = "-d" if str(desired_disable) == "1" else "-e"
+                    self._attempt_apply(f"{action_desc} idle state {state_name} ({idx_str})", f"cpupower idle-set {cmd_flag} {idx}")
+                else:
+                    # Fallback to sysfs for all CPUs
+                    cmd = f"for file in /sys/devices/system/cpu/cpu*/cpuidle/{idx_str}/disable; do echo {desired_disable} > $file; done"
+                    self._attempt_apply(f"{action_desc} idle state {state_name} ({idx_str}) (sysfs)", cmd)
 
 
     def _apply_memory(self, mem_targets):
