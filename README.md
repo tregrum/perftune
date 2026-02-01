@@ -71,11 +71,19 @@ Optimizes I/O scheduling and queue depths.
   - NVMe/Fiber Channel: High depth (1023+) to saturate the bus.
   - SATA SSD: Moderate (256).
 
+#### Persistence & Multipath
+
+- **Udev Rules**: Settings are automatically persisted via a generated udev rule file (`/etc/udev/rules.d/99-perftune.rules`).
+  - **Robust Identification**: Devices are matched by their **WWN** (`ID_WWN_WITH_EXTENSION`) or **Serial Number**, ensuring rules apply correctly even if device names (e.g., `/dev/sda`) change after a reboot.
+- **Multipath Support**: For SAN environments, `perftune` automatically detects multiple paths sharing the same WWN and generates a **single, deduplicated rule** to configure the underlying storage volume consistently.
+- **Tuned Conflict**: If the `tuned` service is active, it may override these settings. `perftune` will warn you if it detects a potential conflict. In this case, consider using a custom `tuned` profile managed by `perftune`.
+
 ### 4. Network
 
 - **Ring Buffers**: On bare metal 10Gb+ NICs, increasing RX/TX ring buffers prevents packet drops during micro-bursts.
 - **Congestion Control**: `bbr` is generally recommended for Web Servers to improve throughput over the internet.
 - **Offloads**: TSO/GSO are usually good, but can be disabled for specific latency-sensitive UDP workloads.
+- **Deterministic Auditing**: Network interfaces are sorted alphabetically in snapshots and audit reports to prevent false positives in diffs caused by random boot enumeration order.
 
 ### 5. Kernel (Sysctl)
 
